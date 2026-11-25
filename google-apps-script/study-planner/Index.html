@@ -93,6 +93,11 @@ input,textarea,select{font:inherit;color:var(--ink);background:var(--bg);border:
 .frow label,.ecard>label{font-size:12.5px;font-weight:600;color:var(--muted)}
 .frow.two{grid-template-columns:1fr 1fr;gap:10px}
 .frow.btns{display:flex;gap:8px;align-items:center}
+.flash{margin-top:12px;background:color-mix(in srgb,var(--ok) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 35%,transparent);border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:600}
+.addbtn{margin-top:10px;width:100%;border-style:dashed}
+.nd.ed,.nd.ad{grid-column:1/-1}
+.nd.ad{margin-top:10px;background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:12px}
+.b.no.sure{background:var(--bad);color:#fff}
 .empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:18px;color:var(--muted);margin-top:16px}
 .empty.exam{border-color:var(--bad);color:var(--ink)}
 /* calendar */
@@ -361,7 +366,7 @@ var WE_SLOTS=['9:00 AM','10:30 AM','12:00 PM','4:00 PM','5:30 PM','7:30 PM','8:4
 var PRACTICE=['Past exam paper 1 (timed)','Mark paper 1 · list weak topics','Past exam paper 2 (timed)'];
 var REASONS=['Ran out of time','Tired or unwell','School homework or test','Lesson too hard · need help','Family or social event','Distracted (phone)','Other'];
 var MEMO_STEPS=['Read, understand, memorize first half','Memorize second half','Recite the whole text from memory'];
-var KIND_LABEL={old:'Old lesson',new:'New lesson',practice:'Test practice',final:'Final revision',memo:'Memorize',review:'Memorize'};
+var KIND_LABEL={custom:'My session',old:'Old lesson',new:'New lesson',practice:'Test practice',final:'Final revision',memo:'Memorize',review:'Memorize'};
 var HEAD='<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Grade 12 Study Planner · منظّم المذاكرة</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">';
 
 var MSGS=[
@@ -446,6 +451,15 @@ var DOWL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'
 function localToday(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function phaseOf(s){for(var i=0;i<PHASES.length;i++)if(s>=PHASES[i].start&&s<=PHASES[i].end)return PHASES[i];if(s>=CATCH_S&&s<=CATCH_E)return{key:'catch',label:'Catch-up & light review',short:'Catch-up'};var ex=examOn(s);if(ex)return{key:'exam',label:'Exam day',short:'Exam'};if(s>=FINAL_S&&s<=FINAL_E)return{key:'final',label:'Exam season: final revision',short:'Exams'};return null;}
 
+/* ---------- study times ---------- */
+var PLAN_TIMES=null;
+function tmin(t){var m=/(\d{1,2}):(\d{2})\s*(AM|PM)/.exec(t||'');if(!m)return 9999;var h=+m[1]%12;if(m[3]==='PM')h+=12;return h*60+(+m[2]);}
+function to12(hm){var m=/^(\d{1,2}):(\d{2})/.exec(hm||'');if(!m)return '';var h=+m[1],ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+m[2]+' '+ap;}
+function to24(t){var n=tmin(t);if(n===9999)return '';return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+function genSlots(start,n){var m24=/^(\d{1,2}):(\d{2})$/.exec(start||''),s=m24?(+m24[1])*60+(+m24[2]):tmin(start),o=[];for(var i=0;i<n;i++){var x=s+i*75;if(x>=24*60)break;o.push(to12(String(Math.floor(x/60))+':'+String(x%60).padStart(2,'0')));}return o;}
+function slotsFor(d){var t=PLAN_TIMES;if(t){if(schoolDay(d)&&t.wd)return genSlots(t.wd,5);if(!schoolDay(d)&&t.we)return genSlots(t.we,7);}return schoolDay(d)?WD_SLOTS:WE_SLOTS;}
+function sortTasks(list){return list.sort(function(a,b){if(a.date!==b.date)return a.date<b.date?-1:1;var ma=a.kind==='memo'||a.kind==='review',mb=b.kind==='memo'||b.kind==='review';if(ma!==mb)return ma?-1:1;return tmin(a.time)-tmin(b.time);});}
+
 /* ---------- planner ---------- */
 function quotas(days,n){
   var caps=days.map(function(d){return schoolDay(d)?3:6;});
@@ -460,7 +474,7 @@ function spread(items,days,mk){
   Object.keys(kinit).forEach(function(k){krem[k]=kinit[k];});
   var out=[],last={};
   days.forEach(function(d,i){
-    var today={},used={},slots=schoolDay(d)?WD_SLOTS:WE_SLOTS;
+    var today={},used={},slots=slotsFor(d);
     for(var k=0;k<q[i];k++){
       var live=Object.keys(krem).filter(function(x){return krem[x]>0;});
       if(!live.length)break;
@@ -498,8 +512,9 @@ function memoPlan(memo){
   return out;
 }
 function buildPlan(st,from){
-  var kept=st.tasks?st.tasks.filter(function(t){return t.status!=='pending'||t.date<from;}):[];
-  var have={};kept.forEach(function(t){have[t.key]=1;});
+  PLAN_TIMES=st.times||null;
+  var kept=st.tasks?st.tasks.filter(function(t){return t.status!=='pending'||t.date<from||t.moved||t.kind==='custom';}):[];
+  var have={};kept.forEach(function(t){have[t.key]=1;});(st.removed||[]).forEach(function(k){have[k]=1;});
   var seq=st.seq||1,tasks=kept.slice();
   function mk(it,d,time){return{id:'t'+(seq++),key:it.key,date:d,time:time,subj:it.subj,kind:it.kind,title:it.title,status:'pending'};}
   PHASES.forEach(function(ph){
@@ -526,7 +541,7 @@ function buildPlan(st,from){
   var cnt={};
   FINALS.concat(GF).forEach(function(f){
     var key='final|'+f[1]+'|'+f[0]+'|'+f[2];if(have[key]||f[0]<from||!st.subjects.some(function(x){return x.id===f[1];}))return;
-    var k=cnt[f[0]]=(cnt[f[0]]||0),slots=examOn(f[0])?['4:00 PM','5:30 PM','7:30 PM']:WE_SLOTS;cnt[f[0]]++;
+    var k=cnt[f[0]]=(cnt[f[0]]||0),slots=examOn(f[0])?['4:00 PM','5:30 PM','7:30 PM']:slotsFor(f[0]);cnt[f[0]]++;
     if(/^Exam eve/.test(f[2]))slots=['8:30 PM','8:30 PM','8:30 PM','8:30 PM','8:30 PM'];
     tasks.push({id:'t'+(seq++),key:key,date:f[0],time:slots[k]||'Extra',subj:f[1],kind:'final',title:f[2],status:'pending'});
   });
@@ -535,7 +550,7 @@ function buildPlan(st,from){
     tasks.push({id:'t'+(seq++),key:m.key,date:m.date,time:m.time,subj:'isl',kind:m.kind,title:m.title,item:m.item,group:m.group,status:'pending'});
   });
   st.seq=seq;
-  tasks.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:(a.kind==='memo'||a.kind==='review'?-1:0)-(b.kind==='memo'||b.kind==='review'?-1:0);});
+  sortTasks(tasks);
   st.tasks=tasks;return st;
 }
 if(typeof module!=='undefined'&&typeof window==='undefined'){module.exports={buildPlan:buildPlan,PHASES:PHASES,KINDS:KINDS};return;}
@@ -590,7 +605,7 @@ var DOWS_AR=['أحد','اثنين','ثلاثاء','أربعاء','خميس','ج�
 var PRACTICE_AR=['اختبار سابق 1 (بوقت محدد)','تصحيح الاختبار 1 · تحديد نقاط الضعف','اختبار سابق 2 (بوقت محدد)','تصحيح الاختبار 2 · معالجة نقاط الضعف','اختبار سابق 3 (بوقت محدد)','تصحيح الاختبار 3 · تحديد نقاط الضعف','مراجعة جميع نقاط الضعف','ورقة ملخص من صفحة واحدة'];
 var REASONS_AR=['نفد الوقت','تعب أو مرض','واجبات أو اختبار مدرسي','الدرس صعب · أحتاج مساعدة','مناسبة عائلية أو اجتماعية','تشتت (الهاتف)','سبب آخر'];
 var MEMO_AR=['قراءة وفهم وحفظ النصف الأول','حفظ النصف الثاني','تسميع النص كاملًا غيبًا'];
-var KIND_AR={old:'درس سابق',new:'درس جديد',practice:'تدريب على الاختبار',final:'مراجعة نهائية',memo:'حفظ',review:'مراجعة الحفظ'};
+var KIND_AR={custom:'جلسة إضافية',old:'درس سابق',new:'درس جديد',practice:'تدريب على الاختبار',final:'مراجعة نهائية',memo:'حفظ',review:'مراجعة الحفظ'};
 var KSHORT_AR={old:'سابق',new:'جديد',practice:'تدريب',final:'مراجعة'};
 var FINAL_AR={'End-of-unit review exercises':'تمارين مراجعة نهاية الوحدات','Summary of both units · maps and dates':'ملخص الوحدتين · الخرائط والتواريخ','Grammar review: all four themes':'مراجعة القواعد في المحاور الأربعة','Writing practice: one timed essay':'تدريب على الكتابة: مقال واحد بوقت محدد','Revise grammar (النحو)':'مراجعة النحو','Revise morphology (الصرف)':'مراجعة الصرف','Revise rhetoric (البلاغة)':'مراجعة البلاغة','Revise prosody (العروض)':'مراجعة العروض','Revise المؤنس lessons 1–9':'مراجعة دروس المؤنس 1–9','Revise المؤنس lessons 10–17':'مراجعة دروس المؤنس 10–17','Timed past paper':'اختبار سابق بوقت محدد','Timed past paper 2':'اختبار سابق 2 بوقت محدد','Timed past paper 3':'اختبار سابق 3 بوقت محدد','Mark the paper · fix weak points':'تصحيح الاختبار · معالجة نقاط الضعف','Recite all verses & Hadith':'تسميع جميع الآيات والأحاديث','Exam eve: summary sheet, early sleep':'ليلة الاختبار: ورقة الملخص ونوم مبكر','Calculations drill: pH, Ka, electrolysis, Born–Haber':'تدريب على المسائل الحسابية: pH وKa والتحليل الكهربائي وبورن-هابر','Organic reactions summary':'ملخص التفاعلات العضوية','Quick quiz on units 1–2':'اختبار قصير على الوحدتين 1–2','Revise all weak topics':'مراجعة جميع نقاط الضعف','One-page summary sheet':'ورقة ملخص من صفحة واحدة'};
 syncExams();
@@ -626,7 +641,7 @@ function hasIsl(){return !!state&&state.subjects.some(function(s){return s.id===
 function tab(){var h=(location.hash||'').slice(1);if(h==='memorize'&&!hasIsl())h='';return TABS.some(function(t){return t[0]===h;})?h:'today';}
 var sel=null;try{sel=sessionStorage.getItem('selDay');}catch(e){}
 if(!sel){var lt=localToday();sel=lt<START?START:lt>LAST?LAST:lt;}
-var openForm=null,msgOpen=false;
+var openForm=null,msgOpen=false,editForm=null,addOpen=false,flash=null;
 function msgDay(){var d=today();return d<START?START:d>LAST?LAST:d;}
 function afterNow(){var md=msgDay(),n=new Date();return !!(examOn(md)&&md===today()&&(n.getHours()*60+n.getMinutes())>=690);}
 function nm(){return state&&state.student||'';}
@@ -664,7 +679,7 @@ function setSel(d){sel=d;try{sessionStorage.setItem('selDay',d);}catch(e){}}
 
 /* ---------- helpers ---------- */
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-function subj(id){for(var i=0;i<state.subjects.length;i++)if(state.subjects[i].id===id)return state.subjects[i];return{name:id,ar:'',color:'#888'};}
+function subj(id){for(var i=0;i<state.subjects.length;i++)if(state.subjects[i].id===id)return state.subjects[i];return id==='other'?{id:'other',name:'Other',ar:'أخرى',color:'#64748B'}:{name:id,ar:'',color:'#888'};}
 function isDone(t){return t.status==='done'||t.status==='madeup';}
 function byId(id){if(!state)return null;for(var i=0;i<state.tasks.length;i++)if(state.tasks[i].id===id)return state.tasks[i];}
 function tasksOn(d){return state.tasks.filter(function(t){return t.date===d;});}
@@ -795,11 +810,31 @@ function row(t,ctx){
   if(t.status==='missed'&&ctx!=='mk')h+='<div class="why">'+esc(reasonTxt(t.reason||''))+(t.note?' · '+esc(t.note):'')+(t.makeupDate?' → '+L('makeup','التعويض')+' <b>'+nice(t.makeupDate)+' '+esc(tm(t.makeupTime||''))+'</b>':' · <b>'+L('no makeup time set','لم يُحدَّد وقت للتعويض')+'</b>')+'</div>';
   h+='</div><div class="act">';
   if(ctx==='mk')h+='<button class="b ok" data-a="madeup" data-id="'+t.id+'">'+L('Done in makeup','أُنجز في التعويض')+'</button><button class="b ghost" data-a="form" data-id="'+t.id+'">'+L('Change','تغيير')+'</button>';
-  else if(t.status==='pending')h+='<button class="b tmr'+(tState&&tState.id===t.id?' run':'')+'" data-a="timer" data-id="'+t.id+'" aria-label="'+L('Start timer','ابدئي المؤقت')+'" title="'+L('Start timer','ابدئي المؤقت')+'">⏱ '+durFor(t)+L(' min',' د')+'</button><button class="b ok" data-a="done" data-id="'+t.id+'">✓ '+L('Done','تم')+'</button><button class="b no" data-a="form" data-id="'+t.id+'">✕ '+L('Not done','لم يتم')+'</button>';
+  else if(t.status==='pending')h+='<button class="b tmr'+(tState&&tState.id===t.id?' run':'')+'" data-a="timer" data-id="'+t.id+'" aria-label="'+L('Start timer','ابدئي المؤقت')+'" title="'+L('Start timer','ابدئي المؤقت')+'">⏱ '+durFor(t)+L(' min',' د')+'</button><button class="b ok" data-a="done" data-id="'+t.id+'">✓ '+L('Done','تم')+'</button><button class="b no" data-a="form" data-id="'+t.id+'">✕ '+L('Not done','لم يتم')+'</button><button class="b ghost" data-a="edit" data-id="'+t.id+'" aria-label="'+L('Change this session','تعديل هذه الجلسة')+'" title="'+L('Change this session','تعديل هذه الجلسة')+'">✏️</button>';
   else h+='<button class="b ghost" data-a="undo" data-id="'+t.id+'">'+L('Undo','تراجع')+'</button>'+(t.status==='missed'?'<button class="b ghost" data-a="form" data-id="'+t.id+'">'+L('Edit','تعديل')+'</button>':'');
   h+='</div>';
   if(openForm===t.id)h+=form(t);
+  if(editForm===t.id&&ctx!=='mk')h+=editHTML(t);
   return h+'</li>';
+}
+function subjOptions(cur){
+  return state.subjects.map(function(s){return '<option value="'+s.id+'"'+(s.id===cur?' selected':'')+'>'+esc(sName(s))+'</option>';}).join('')+'<option value="other"'+(cur==='other'?' selected':'')+'>'+L('Other','أخرى')+'</option>';
+}
+function editHTML(t){
+  var own=t.kind==='custom',mn=today()<START?START:today();
+  return '<form class="nd ed" data-id="'+t.id+'"><fieldset><legend>'+L('Change this session','تعديل هذه الجلسة')+'</legend></fieldset>'+
+    (own?'<div class="frow two"><div><label for="es'+t.id+'">'+L('Subject','المادة')+'</label><select id="es'+t.id+'" name="subj">'+subjOptions(t.subj)+'</select></div><div><label for="et'+t.id+'">'+L('What to study','الموضوع')+'</label><input id="et'+t.id+'" name="title" dir="auto" maxlength="80" required value="'+esc(t.title)+'"></div></div>':'')+
+    '<div class="frow two"><div><label for="ed'+t.id+'">'+L('Day','اليوم')+'</label><input type="date" id="ed'+t.id+'" name="date" min="'+(t.date<mn?t.date:mn)+'" max="'+LAST+'" value="'+t.date+'" required></div>'+
+    '<div><label for="eh'+t.id+'">'+L('Time','الوقت')+'</label><input type="time" id="eh'+t.id+'" name="time" value="'+to24(t.time)+'" required></div></div>'+
+    '<div class="frow btns"><button class="b ok" type="submit">'+L('Save','حفظ')+'</button><button class="b ghost" type="button" data-a="closeed">'+L('Cancel','إلغاء')+'</button><button class="b no" type="button" data-a="deltask" data-id="'+t.id+'">'+L('Delete session','حذف الجلسة')+'</button></div>'+
+    '<p class="hint">'+L('Moved and added sessions stay where you put them, even if you change your subjects later.','الجلسات المنقولة والمضافة تبقى في مكانها حتى لو غُيّرت المواد لاحقًا.')+'</p></form>';
+}
+function addHTML(d){
+  return '<form class="nd ad"><fieldset><legend>'+L('Add a session on ','إضافة جلسة يوم ')+nice(d)+'</legend></fieldset>'+
+    '<div class="frow two"><div><label for="as">'+L('Subject','المادة')+'</label><select id="as" name="subj">'+subjOptions(state.subjects[0]?state.subjects[0].id:'other')+'</select></div>'+
+    '<div><label for="at">'+L('What to study','الموضوع')+'</label><input id="at" name="title" dir="auto" maxlength="80" required placeholder="'+L('e.g. Physics worksheet','مثال: حل ورقة عمل الفيزياء')+'"></div></div>'+
+    '<div class="frow two"><div><label for="ah">'+L('Time','الوقت')+'</label><input type="time" id="ah" name="time" value="'+to24(slotsFor(d).slice(-1)[0]||'8:45 PM')+'" required></div><div></div></div>'+
+    '<div class="frow btns"><button class="b ok" type="submit">'+L('Add session','إضافة الجلسة')+'</button><button class="b ghost" type="button" data-a="addtask">'+L('Cancel','إلغاء')+'</button></div></form>';
 }
 function form(t){
   var sg=t.makeupDate?{date:t.makeupDate,time:t.makeupTime}:suggest(t),r=t.reason||'';
@@ -818,11 +853,13 @@ function vToday(){
     '<div><h2>'+niceLong(d)+(d===today()?' <span class="pill now">'+L('Today','اليوم')+'</span>':'')+'</h2><div class="sub">'+(ph?'<span class="ph-tag ph-'+ph.key+'">'+phLabel(ph)+'</span>':L('Outside the study plan','خارج خطة المذاكرة'))+(ts.length?' · '+L(dn+' of '+ts.length+' done',dn+' من '+ts.length+' منجزة'):'')+(schoolDay(d)?' · '+L('school day: study after 2 PM','يوم دراسي: المذاكرة بعد 2 ظهرًا'):(d<=END?' · '+L('home day: longer study day','يوم في البيت: مذاكرة أطول'):''))+'</div></div>'+
     '<button class="b ghost nav" data-a="day" data-d="'+add(d,1)+'"'+(d>=LAST?' disabled':'')+' aria-label="'+L('Next day','اليوم التالي')+'">'+nextA+'</button>'+
     '<label class="jump" for="jump">'+L('Go to','انتقلي إلى')+'</label><input type="date" id="jump" min="'+START+'" max="'+LAST+'" value="'+d+'"><button class="b ghost" data-a="day" data-d="'+(today()<START?START:today()>LAST?LAST:today())+'">'+L('Today','اليوم')+'</button></div>';
-  if(schoolDay(d))h+='<div class="school"><b>'+L('School','المدرسة')+'</b> '+tm('7:00 AM – 2:00 PM')+' <span>· '+L('then lunch &amp; rest until 4:00 PM','ثم الغداء والراحة حتى 4:00 م')+'</span></div>';
+  if(flash)h+='<div class="flash" role="status">'+esc(flash.msg)+(flash.d&&flash.d!==d?' <button class="b ghost" data-a="day" data-d="'+flash.d+'">'+L('Go to that day','الانتقال إلى ذلك اليوم')+'</button>':'')+'</div>';
+  if(schoolDay(d)){var st0=(state.times&&state.times.wd)?to12(state.times.wd):'4:00 PM';h+='<div class="school"><b>'+L('School','المدرسة')+'</b> '+tm('7:00 AM – 2:00 PM')+' <span>· '+L('then lunch &amp; rest until '+st0,'ثم الغداء والراحة حتى '+tm(st0))+'</span></div>';}
   var ex=examOn(d);if(ex)h+='<div class="examday" style="--c:'+subj(ex.subj).color+'"><b>'+L('Exam today: ','اختبار اليوم: ')+esc(sName(subj(ex.subj)))+'</b> '+tm('8:00 – 11:00 AM')+'<span>'+L('Eat breakfast, take two pens and your ID. Read every question twice. You prepared for this.','تناولي الفطور، وخذي قلمين وبطاقتك. اقرئي كل سؤال مرتين. لقد استعددتِ جيدًا.')+'</span></div>';
   var am=afterMsg(d);if(am&&(d<today()||(d===today()&&afterNow())))h+='<div class="afterx"><b>'+L('After the exam','بعد الاختبار')+'</b><p dir="auto">'+esc(lang==='ar'?gm(am[1]):am[0])+'</p></div>';
   if(memo.length)h+='<h3>'+L('Verses &amp; Hadith','الآيات والأحاديث')+'</h3><ul class="list">'+memo.map(function(t){return row(t);}).join('')+'</ul>';
   if(study.length)h+='<h3>'+L('Study sessions','جلسات المذاكرة')+'</h3><ul class="list">'+study.map(function(t){return row(t);}).join('')+'</ul>';
+  if(d>=START&&d<=LAST&&d>=today())h+=addOpen?addHTML(d):'<button class="b ghost addbtn" data-a="addtask">＋ '+L('Add a session','إضافة جلسة')+'</button>';
   if(mk.length)h+='<h3>'+L('Makeup sessions','جلسات التعويض')+'</h3><ul class="list">'+mk.map(function(t){return row(t,'mk');}).join('')+'</ul>';
   if(!study.length&&!mk.length&&d>=CATCH_S&&d<=CATCH_E)h+='<div class="empty">'+L('Catch-up day. Nothing is planned here so missed sessions can be made up. If you are on track, use it for light review of weak topics.','يوم تعويض. لا توجد جلسات مخططة حتى تعوّضي ما فاتك. إن لم يفتك شيء فراجعي نقاط الضعف مراجعة خفيفة.')+'</div>';
   if(!ts.length&&!mk.length&&!(d>=CATCH_S&&d<=CATCH_E)&&!ex)h+='<div class="empty">'+L('No sessions on this day.','لا توجد جلسات في هذا اليوم.')+'</div>';
@@ -902,9 +939,16 @@ function setupHTML(edit){
     '<div class="frow btns"><button class="b ok big" type="submit">'+(edit?L('Update my subjects &amp; re-plan','تحديث موادي وإعادة التوزيع'):L('Build my plan','أنشئي خطتي'))+'</button><span class="hint err" id="setupmsg" role="alert"></span></div></form>';
   return h;
 }
+function timesHTML(){
+  var t=state.times||{},wd=t.wd||'16:00',we=t.we||'09:00';
+  return '<section class="box" id="studytimes"><h3>'+L('Study times','أوقات المذاكرة')+'</h3><p class="hint">'+L('Choose when your first session starts. Sessions follow every 1 hour 15 minutes (50 minutes of study and a break). Saving re-plans the sessions from tomorrow.','اختاري وقت بداية أول جلسة. تتوالى الجلسات كل ساعة و15 دقيقة (50 دقيقة مذاكرة ثم استراحة). عند الحفظ يُعاد توزيع الجلسات بدءًا من الغد.')+'</p>'+
+    '<form id="times" class="frow"><div class="frow two"><div><label for="twd">'+L('School days: first session','أيام الدراسة: أول جلسة')+'</label><input type="time" id="twd" name="wd" value="'+wd+'" required></div>'+
+    '<div><label for="twe">'+L('Weekends and home days: first session','العطل وأيام البيت: أول جلسة')+'</label><input type="time" id="twe" name="we" value="'+we+'" required></div></div>'+
+    '<div class="frow btns"><button class="b ok" type="submit">'+L('Save times &amp; re-plan','حفظ الأوقات وإعادة التوزيع')+'</button>'+(state.times?'<button class="b ghost" type="button" data-a="resettimes">'+L('Back to the original times','العودة إلى الأوقات الأصلية')+'</button>':'')+'<span class="hint" id="timesmsg" role="status"></span></div></form></section>';
+}
 function vEdit(){
   var h='<section><p class="lede">'+L('Rename a subject or change its lesson list (one lesson per line). Saving re-plans all sessions not yet marked, starting tomorrow. Done and missed sessions stay as they are.','غيّري اسم المادة أو قائمة دروسها (درس في كل سطر). عند الحفظ يُعاد توزيع الجلسات غير المحددة بدءًا من الغد، وتبقى الجلسات المنجزة والفائتة كما هي.')+'</p>'+
-    '</section><section class="box"><h3>'+L('Name &amp; subjects','الاسم والمواد')+'</h3>'+setupHTML(true)+'</section><section><h3>'+L('Lessons','الدروس')+'</h3><form id="edit"><div class="egrid">';
+    '</section>'+timesHTML()+'<section class="box"><h3>'+L('Name &amp; subjects','الاسم والمواد')+'</h3>'+setupHTML(true)+'</section><section><h3>'+L('Lessons','الدروس')+'</h3><form id="edit"><div class="egrid">';
   state.subjects.forEach(function(s,i){
     h+='<fieldset class="ecard" style="--c:'+s.color+'"><legend><span class="sw"></span>'+esc(sName(s))+'</legend>'+
       '<div class="frow two"><div><label for="en'+i+'">'+L('English name','الاسم بالإنجليزية')+'</label><input id="en'+i+'" name="name'+i+'" value="'+esc(s.name)+'"></div><div><label for="ea'+i+'">'+L('Arabic name','الاسم بالعربية')+'</label><input id="ea'+i+'" name="ar'+i+'" dir="rtl" value="'+esc(s.ar)+'"></div></div>'+
@@ -928,9 +972,18 @@ root.addEventListener('click',function(e){
   if(a==='done'&&t){t.status='done';t.doneAt=today();openForm=null;save();render();}
   else if(a==='form'&&t){openForm=openForm===id?null:id;render();var f=root.querySelector('form.nd input[name=r]');if(f)f.focus();}
   else if(a==='close'){openForm=null;render();}
+  else if(a==='edit'&&t){editForm=editForm===id?null:id;openForm=null;addOpen=false;flash=null;render();var ef=root.querySelector('form.ed input[name=date]');if(ef)ef.focus();}
+  else if(a==='closeed'){editForm=null;render();}
+  else if(a==='addtask'){addOpen=!addOpen;editForm=null;flash=null;render();var af=root.querySelector('form.ad input[name=title]');if(af)af.focus();}
+  else if(a==='deltask'&&t){
+    if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent=L('Tap again to delete','اضغطي مرة أخرى للتأكيد');return;}
+    if(t.kind!=='custom'){state.removed=state.removed||[];if(state.removed.indexOf(t.key)<0)state.removed.push(t.key);}
+    state.tasks=state.tasks.filter(function(x){return x.id!==t.id;});if(tState&&tState.id===t.id)tSet(null);
+    editForm=null;flash={msg:L('Session deleted.','حُذفت الجلسة.')};save();render();drawTimer();}
+  else if(a==='resettimes'){delete state.times;var fr0=add(today(),1);if(fr0<START)fr0=START;buildPlan(state,fr0);save();render();var tm0=document.getElementById('timesmsg');if(tm0)tm0.textContent=L('Back to the original times from '+nice(fr0)+'.','عادت الأوقات الأصلية بدءًا من '+nice(fr0)+'.');}
   else if(a==='undo'&&t){t.status='pending';delete t.reason;delete t.note;delete t.makeupDate;delete t.makeupTime;save();render();}
   else if(a==='madeup'&&t){t.status='madeup';t.doneAt=today();save();render();}
-  else if(a==='day'){setSel(b.getAttribute('data-d'));openForm=null;render();}
+  else if(a==='day'){setSel(b.getAttribute('data-d'));openForm=null;editForm=null;addOpen=false;flash=null;render();}
   else if(a==='open'){setSel(b.getAttribute('data-d'));location.hash='today';}
 });
 root.addEventListener('change',function(e){
@@ -960,7 +1013,7 @@ root.addEventListener('change',function(e){
 });
 root.addEventListener('submit',function(e){
   e.preventDefault();var f=e.target;
-  if(f.classList.contains('nd')){
+  if(f.classList.contains('nd')&&!f.classList.contains('ed')&&!f.classList.contains('ad')){
     var t=byId(f.getAttribute('data-id')),r=f.querySelector('input[name=r]:checked');
     if(!r){var lg=f.querySelector('legend');lg.textContent=L('Pick a reason first','اختاري السبب أولًا');lg.classList.add('err');return;}
     t.status='missed';t.reason=r.value;t.note=f.note.value.trim();t.makeupDate=f.md.value||'';t.makeupTime=f.mt.value.trim();
@@ -976,12 +1029,31 @@ root.addEventListener('submit',function(e){
     CAT.subjects.forEach(function(s){var x=f['xd_'+s.id];if(x)state.examDates[s.id]=x.value||'';});
     var keep={};state.subjects.forEach(function(s){keep[s.id]=s;});
     state.subjects=CAT.subjects.filter(function(s){return ids.indexOf(s.id)>=0;}).map(function(s){return keep[s.id]||JSON.parse(JSON.stringify(s));});
-    state.tasks=state.tasks.filter(function(t){return ids.indexOf(t.subj)>=0;});
+    state.tasks=state.tasks.filter(function(t){return ids.indexOf(t.subj)>=0||(t.kind==='custom'&&t.subj==='other');});
     syncExams();
     var fr=first?today():add(today(),1);if(fr<START)fr=START;
     buildPlan(state,fr);save();if(first)track('plan');
     if(first){location.hash='today';render();window.scrollTo(0,0);}
     else{render();var m2=document.getElementById('setupmsg');if(m2){m2.classList.remove('err');m2.textContent=L('Updated. Sessions from '+nice(fr)+' were re-planned.','تم التحديث. أُعيد توزيع الجلسات بدءًا من '+nice(fr)+'.');}}
+  } else if(f.classList.contains('ed')){
+    var et=byId(f.getAttribute('data-id'));if(!et)return;
+    var nd=f.date.value,nt=to12(f.time.value);if(!nd||!nt)return;
+    if(et.kind==='custom'){et.title=f.title.value.trim()||et.title;et.subj=f.subj.value;}
+    var movedDay=nd!==et.date;
+    if(nd!==et.date||nt!==et.time)et.moved=true;
+    et.date=nd;et.time=nt;sortTasks(state.tasks);editForm=null;
+    flash={msg:movedDay?L('Session moved to '+nice(nd)+', '+nt+'.','نُقلت الجلسة إلى '+nice(nd)+'، '+tm(nt)+'.'):L('Session updated.','حُدّثت الجلسة.'),d:movedDay?nd:null};
+    save();render();
+  } else if(f.classList.contains('ad')){
+    var tt=f.title.value.trim(),at=to12(f.time.value);if(!tt||!at)return;
+    var seq0=state.seq||1;state.seq=seq0+1;
+    state.tasks.push({id:'t'+seq0,key:'custom|t'+seq0,date:sel,time:at,subj:f.subj.value,kind:'custom',title:tt,status:'pending'});
+    sortTasks(state.tasks);addOpen=false;flash={msg:L('Session added.','أُضيفت الجلسة.')};save();render();
+  } else if(f.id==='times'){
+    if(!f.wd.value||!f.we.value)return;
+    state.times={wd:f.wd.value,we:f.we.value};
+    var fr1=add(today(),1);if(fr1<START)fr1=START;buildPlan(state,fr1);save();render();
+    var tm1=document.getElementById('timesmsg');if(tm1)tm1.textContent=L('Saved. Sessions from '+nice(fr1)+' use the new times.','تم الحفظ. الجلسات بدءًا من '+nice(fr1)+' بالأوقات الجديدة.');
   } else if(f.id==='edit'){
     state.subjects.forEach(function(s,i){
       s.name=f['name'+i].value.trim()||s.name;s.ar=f['ar'+i].value.trim();
@@ -993,7 +1065,7 @@ root.addEventListener('submit',function(e){
   }
 });
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&msgOpen){msgOpen=false;render();}});
-window.addEventListener('hashchange',function(){openForm=null;render();window.scrollTo(0,0);});
+window.addEventListener('hashchange',function(){openForm=null;editForm=null;addOpen=false;flash=null;render();window.scrollTo(0,0);});
 /* ---------- session timer ---------- */
 function drawTimer(){
   if(!tState){bar.className='';bar.innerHTML='';return;}
