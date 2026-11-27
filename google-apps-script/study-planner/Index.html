@@ -93,6 +93,21 @@ input,textarea,select{font:inherit;color:var(--ink);background:var(--bg);border:
 .frow label,.ecard>label{font-size:12.5px;font-weight:600;color:var(--muted)}
 .frow.two{grid-template-columns:1fr 1fr;gap:10px}
 .frow.btns{display:flex;gap:8px;align-items:center}
+.plabel{font-size:13.5px;color:var(--muted)}.plabel b{color:var(--ink)}
+.pick{display:grid;gap:4px;max-width:520px}
+.pw,.pg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.pw span{font-size:11.5px;font-weight:700;color:var(--muted);text-align:center}
+.pc{display:grid;gap:2px;align-content:start;justify-items:center;min-height:50px;padding:5px 2px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.pc:hover{border-color:var(--accent)}
+.pc.off,.pc.off:hover{opacity:.3;cursor:default;background:transparent;border-color:var(--line)}
+.pc.now{box-shadow:inset 0 0 0 1px var(--accent)}
+.pc.sel{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.pc.sel .pn,.pc.sel .px,.pc.sel small{color:var(--surface)}
+.pc.ex{border-color:color-mix(in srgb,var(--bad) 55%,var(--line))}
+.pd{font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;line-height:1.2}
+.pd small{font-weight:600;font-size:10px}
+.pn{font-size:10.5px;color:var(--muted);line-height:1.2;text-align:center}
+.px{font-size:10.5px;font-weight:700;color:var(--bad)}
 .flash{margin-top:12px;background:color-mix(in srgb,var(--ok) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 35%,transparent);border-radius:12px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:600}
 .addbtn{margin-top:10px;width:100%;border-style:dashed}
 .nd.ed,.nd.ad{grid-column:1/-1}
@@ -824,10 +839,21 @@ function editHTML(t){
   var own=t.kind==='custom',mn=today()<START?START:today();
   return '<form class="nd ed" data-id="'+t.id+'"><fieldset><legend>'+L('Change this session','تعديل هذه الجلسة')+'</legend></fieldset>'+
     (own?'<div class="frow two"><div><label for="es'+t.id+'">'+L('Subject','المادة')+'</label><select id="es'+t.id+'" name="subj">'+subjOptions(t.subj)+'</select></div><div><label for="et'+t.id+'">'+L('What to study','الموضوع')+'</label><input id="et'+t.id+'" name="title" dir="auto" maxlength="80" required value="'+esc(t.title)+'"></div></div>':'')+
-    '<div class="frow two"><div><label for="ed'+t.id+'">'+L('Day','اليوم')+'</label><input type="date" id="ed'+t.id+'" name="date" min="'+(t.date<mn?t.date:mn)+'" max="'+LAST+'" value="'+t.date+'" required></div>'+
-    '<div><label for="eh'+t.id+'">'+L('Time','الوقت')+'</label><input type="time" id="eh'+t.id+'" name="time" value="'+to24(t.time)+'" required></div></div>'+
+    '<div class="frow"><span class="plabel">'+L('Day','اليوم')+': <b class="pchosen">'+nice(t.date)+'</b></span><input type="hidden" name="date" value="'+t.date+'">'+pickHTML(t.id,t.date,t.date<mn?t.date:mn)+'</div>'+
+    '<div class="frow two"><div><label for="eh'+t.id+'">'+L('Time','الوقت')+'</label><input type="time" id="eh'+t.id+'" name="time" value="'+to24(t.time)+'" required></div><div></div></div>'+
     '<div class="frow btns"><button class="b ok" type="submit">'+L('Save','حفظ')+'</button><button class="b ghost" type="button" data-a="closeed">'+L('Cancel','إلغاء')+'</button><button class="b no" type="button" data-a="deltask" data-id="'+t.id+'">'+L('Delete session','حذف الجلسة')+'</button></div>'+
     '<p class="hint">'+L('Moved and added sessions stay where you put them, even if you change your subjects later.','الجلسات المنقولة والمضافة تبقى في مكانها حتى لو غُيّرت المواد لاحقًا.')+'</p></form>';
+}
+function pickHTML(id,cur,mn){
+  var start=add(mn,-dow(mn)),h='<div class="pick" role="grid" aria-label="'+L('Choose a day','اختاري اليوم')+'"><div class="pw">'+(lang==='ar'?DOWS_AR:DOW).map(function(x){return '<span>'+x+'</span>';}).join('')+'</div><div class="pg">';
+  for(var d=start;d<=LAST||dow(d)!==0;d=add(d,1)){
+    if(d>LAST&&dow(d)===0)break;
+    var off=d<mn||d>LAST,dd=D(d),n=off?0:load(d),ex=examOn(d);
+    h+='<button type="button" class="pc'+(off?' off':'')+(d===cur?' sel':'')+(d===today()?' now':'')+(ex?' ex':'')+'" data-a="pickday" data-id="'+id+'" data-d="'+d+'"'+(off?' disabled':'')+' aria-label="'+esc(nice(d)+(ex?' · '+L('exam: ','اختبار: ')+sName(subj(ex.subj)):'')+' · '+n+' '+L('sessions','جلسات'))+'">'+
+      '<span class="pd">'+dd.getUTCDate()+(dd.getUTCDate()===1||d===start?' <small>'+(lang==='ar'?MON_AR:MON)[dd.getUTCMonth()]+'</small>':'')+'</span>'+
+      (off?'':(ex?'<span class="px">'+L('Exam','اختبار')+'</span>':'<span class="pn">'+(n?n+' '+L(n===1?'session':'sessions',n===1?'جلسة':n===2?'جلستان':'جلسات'):L('free','فارغ'))+'</span>'))+'</button>';
+  }
+  return h+'</div></div>';
 }
 function addHTML(d){
   return '<form class="nd ad"><fieldset><legend>'+L('Add a session on ','إضافة جلسة يوم ')+nice(d)+'</legend></fieldset>'+
@@ -974,6 +1000,9 @@ root.addEventListener('click',function(e){
   else if(a==='close'){openForm=null;render();}
   else if(a==='edit'&&t){editForm=editForm===id?null:id;openForm=null;addOpen=false;flash=null;render();var ef=root.querySelector('form.ed input[name=date]');if(ef)ef.focus();}
   else if(a==='closeed'){editForm=null;render();}
+  else if(a==='pickday'){var pf=b.closest('form');if(!pf)return;pf.date.value=b.getAttribute('data-d');
+    [].forEach.call(pf.querySelectorAll('.pc.sel'),function(x){x.classList.remove('sel');});b.classList.add('sel');
+    var pc=pf.querySelector('.pchosen');if(pc)pc.textContent=nice(b.getAttribute('data-d'));}
   else if(a==='addtask'){addOpen=!addOpen;editForm=null;flash=null;render();var af=root.querySelector('form.ad input[name=title]');if(af)af.focus();}
   else if(a==='deltask'&&t){
     if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent=L('Tap again to delete','اضغطي مرة أخرى للتأكيد');return;}
