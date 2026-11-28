@@ -166,7 +166,7 @@ function dashboardData() {
 
   // which days each device used the planner (from Activity), plus its first day (from Users)
   var seen = {}, first = {};
-  users.forEach(function (r) { first[r[0]] = dayOf(r[3]); seen[r[0]] = {}; seen[r[0]][dayOf(r[3])] = 1; });
+  users.forEach(function (r) { first[r[0]] = dayOf(r[3]); seen[r[0]] = {}; seen[r[0]][dayOf(r[3])] = 1; if (r[4]) seen[r[0]][dayOf(r[4])] = 1; });
   act.forEach(function (a) {
     var d = dayOf(a[0]), dev = a[1];
     if (!dev || !d) return;
@@ -174,11 +174,20 @@ function dashboardData() {
     if (!first[dev] || d < first[dev]) first[dev] = d;
   });
 
+  // junk rows: a governorate that is not one of the 11 (written before names were checked)
+  var junk = {};
+  users.forEach(function (r) { var g = String(r[1] || '').trim(); if (g && !PLACES.hasOwnProperty(g)) junk[r[0]] = 1; });
+  var weekAgo = shift(today, -6), regular = 0, real = 0;
   var devs = Object.keys(seen), dist = { one: 0, two: 0, more: 0 }, eligible = 0, continuing = 0;
   devs.forEach(function (dev) {
     var n = Object.keys(seen[dev]).length;
     if (n >= 3) dist.more++; else if (n === 2) dist.two++; else dist.one++;
     if (first[dev] < today) { eligible++; if (n >= 2) continuing++; }
+    if (!junk[dev]) {
+      real++;
+      var last = Object.keys(seen[dev]).sort().pop();
+      if (n >= 2 && last >= weekAgo) regular++;
+    }
   });
 
   var daily = [];
@@ -190,7 +199,7 @@ function dashboardData() {
   return {
     today: today,
     daily: daily,
-    retention: { continuing: continuing, eligible: eligible, dist: dist },
+    retention: { continuing: continuing, eligible: eligible, dist: dist, regular: regular, real: real },
     users: users.map(function (r) { return { gov: r[1], wil: r[2], first: fmt(r[3]), last: fmt(r[4]) }; })
   };
 }
